@@ -1,0 +1,47 @@
+name: CI/CD - Ansible Deploy
+on:
+push:
+branches: [ main ]
+workflow_dispatch:
+inputs:
+git_ref:
+description: 'Rama o tag para deploy/rollback'
+required: true
+default: 'main'
+jobs:
+test:
+runs-on: self-hosted
+steps:
+- uses: actions/checkout@v4
+- uses: actions/setup-node@v4
+with:
+node-version: '18'
+- run: |
+cd app
+npm ci
+npm test
+deploy:
+needs: test
+runs-on: self-hosted
+steps:
+- uses: actions/checkout@v4
+- name: Prepare SSH
+run: |
+mkdir -p ~/.ssh
+ssh-keyscan -H 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null ||
+true
+chmod 644 ~/.ssh/known_hosts
+echo "${{ secrets.SSH_PRIVATE_KEY_B64 }}" | base64 -d >
+~/.ssh/id_ed25519
+chmod 600 ~/.ssh/id_ed25519
+ssh -i ~/.ssh/id_ed25519 -o BatchMode=yes deploy@127.0.0.1
+whoami
+- name: Check Ansible
+run: ansible --version
+- name: Run Ansible Playbook
+env:
+GIT_REF: ${{ github.event.inputs.git_ref || github.ref_name }}
+run: |
+cd ansible
+ansible-playbook playbooks/deploy.yml -i
+inventories/production.yml --private-key ~/.ssh/id_ed25519
